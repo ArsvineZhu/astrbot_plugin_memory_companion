@@ -2857,9 +2857,9 @@ class MemoryCompanionService(SummaryAdmissionMethods, SummaryStatusMethods):
 
     async def handle_delivered_response(self, event: Any, response_text: str) -> None:
         """Record the response text after the host has delivered it."""
-        await self._record_bot_response(event, response_text)
+        await self._record_bot_response(event, response_text, delivered=True)
 
-    async def _record_bot_response(self, event: Any, response_text: str) -> None:
+    async def _record_bot_response(self, event: Any, response_text: str, *, delivered: bool = False) -> None:
         response_at = datetime.now(timezone.utc).isoformat()
         if self._private_companion_internal_generation_event(event) or await self._event_platform_name(event) == "cron":
             return
@@ -2872,6 +2872,10 @@ class MemoryCompanionService(SummaryAdmissionMethods, SummaryStatusMethods):
             return
 
         ctx = await self.identity.resolve_event_context(event)
+        trigger_message_id = ctx.message_id
+        if delivered and trigger_message_id:
+            part_id = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+            ctx = replace(ctx, message_id=f"{trigger_message_id[:90]}:sent:{part_id}")
         if not self._scope_feature_enabled(ctx, "capture"):
             return
         if event_looks_like_command(event, ctx.message_text):
@@ -2896,6 +2900,7 @@ class MemoryCompanionService(SummaryAdmissionMethods, SummaryStatusMethods):
             metadata={
                 "memory_id": memory_id,
                 "message_id": clean_text(ctx.message_id, 120),
+                **({"trigger_message_id": trigger_message_id} if delivered else {}),
                 "memory_companion_injection_state": injection_state,
                 **source_surface_metadata(ctx.message_id, ctx.platform, **self._source_surface_rules()),
                 **self._cross_window_event_metadata(ctx),

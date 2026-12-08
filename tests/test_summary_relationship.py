@@ -114,14 +114,17 @@ class SummaryAndRelationshipTests(unittest.IsolatedAsyncioTestCase):
         await service.handle_llm_response(event, response)
         await service.handle_delivered_response(event, "我在。")
         await service.handle_delivered_response(event, "我在。")
+        await service.handle_delivered_response(event, "怎么了？")
 
         rows = await service.store.recent_timeline(
             limit=10, scope=ctx.scope, session_id=ctx.session_id, entity_id=ctx.current_target_id,
         )
         bot_rows = [row for row in rows if row.get("event_type") == "bot_response"]
-        self.assertEqual(1, len(bot_rows))
+        self.assertEqual(2, len(bot_rows))
+        self.assertEqual({"我在。", "怎么了？"}, {row["content"] for row in bot_rows})
         metadata = json.loads(bot_rows[0]["metadata"])
         self.assertEqual("u1", metadata["participant_user_id"])
+        self.assertEqual("incoming-42", metadata["trigger_message_id"])
 
     async def test_runtime_state_cleanup_removes_expired_session_and_relationship_entries(self) -> None:
         service = self.make_service()
