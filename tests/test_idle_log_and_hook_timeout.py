@@ -381,6 +381,7 @@ class IdleSkipLogAndHookTimeoutTests(unittest.IsolatedAsyncioTestCase):
             filter_mod.command = lambda *_a, **_k: (lambda fn: fn)
             filter_mod.on_llm_request = lambda *_a, **_k: (lambda fn: fn)
             filter_mod.on_llm_response = lambda *_a, **_k: (lambda fn: fn)
+            filter_mod.after_message_sent = lambda *_a, **_k: (lambda fn: fn)
             filter_mod.event_message_type = lambda *_a, **_k: (lambda fn: fn)
             filter_mod.llm_tool = lambda *_a, **_k: (lambda fn: fn)
             event_mod.filter = filter_mod
