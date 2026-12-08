@@ -140,6 +140,28 @@ class CrossWindowContinuityTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("其他用户的话", context)
         self.assertNotIn("另一个机器人看到的话", context)
 
+    async def test_delivered_group_reply_is_visible_in_same_users_private_window(self) -> None:
+        service = self.make_service({
+            "memory_summary": {"enabled": False},
+            "conversation_memory_advanced": {"cross_window_recent_continuity_enabled": True},
+        })
+        group = SessionContext(
+            session_id="alice:GroupMessage:g1", scope="group", platform="qq_official",
+            user_id="u1", group_id="g1", bot_id="group-bot",
+            message_id="incoming-1", message_text="刚才说什么？",
+        )
+
+        async def resolve(_event):
+            return group
+
+        service.identity.resolve_event_context = resolve
+        await service.handle_delivered_response(SimpleNamespace(), "我在群里的回复")
+        private = SessionContext(
+            session_id="alice:FriendMessage:u1", scope="private", platform="qq_official",
+            user_id="u1", bot_id="unknown_selfid", message_text="刚才群里的回复是什么？",
+        )
+        self.assertIn("我在群里的回复", await service._recent_cross_window_context(private))
+
     async def test_group_to_group_keeps_only_the_same_user_public_words(self) -> None:
         service = self.make_service()
         now = datetime.now(timezone.utc)
