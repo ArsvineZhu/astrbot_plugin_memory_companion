@@ -2847,21 +2847,27 @@ class MemoryCompanionService(SummaryAdmissionMethods, SummaryStatusMethods):
         return {"ok": True, "code": code, "processed": len(results), "results": results}
 
     async def handle_llm_response(self, event: Any, resp: Any) -> None:
-        response_at = datetime.now(timezone.utc).isoformat()
         if getattr(event, "_memory_capture_receipt", None) is not None:
             return  # Outgoing originals are supplied only by the delivery owner.
+        if getattr(resp, "role", "") != "assistant":
+            return
+        if getattr(resp, "tools_call_name", None) or getattr(resp, "tools_call_extra_content", None):
+            return
+        await self._record_bot_response(event, getattr(resp, "completion_text", "") or "")
+
+    async def handle_delivered_response(self, event: Any, response_text: str) -> None:
+        """Record the response text after the host has delivered it."""
+        await self._record_bot_response(event, response_text)
+
+    async def _record_bot_response(self, event: Any, response_text: str) -> None:
+        response_at = datetime.now(timezone.utc).isoformat()
         if self._private_companion_internal_generation_event(event) or await self._event_platform_name(event) == "cron":
             return
         if not self.config.bool("memory_capture.enabled", True):
             return
         if not self.config.bool("memory_capture.capture_bot_responses", True):
             return
-        if getattr(resp, "role", "") != "assistant":
-            return
-        if getattr(resp, "tools_call_name", None) or getattr(resp, "tools_call_extra_content", None):
-            return
-
-        text = clean_text(getattr(resp, "completion_text", "") or "", 2000)
+        text = clean_text(response_text, 2000)
         if not text:
             return
 
@@ -14864,6 +14870,9 @@ class MemoryCompanionService(SummaryAdmissionMethods, SummaryStatusMethods):
         current_platform = clean_text(ctx.platform, 80).lower()
         if not current_session_id or not current_user_id or not current_bot_id or not current_platform:
             return ""
+        # QQ Official reports different self IDs in group and private events.
+        # Its AstrBot platform instance is the stable owner of both windows.
+        instance_id = current_session_id.partition(":")[0] if current_platform == "qq_official" else ""
 
         excluded_groups = self._cross_window_excluded_groups(ctx)
         current_group_id = clean_text(ctx.group_id, 120) or session_target_id(current_session_id, "group")
@@ -14896,10 +14905,11 @@ class MemoryCompanionService(SummaryAdmissionMethods, SummaryStatusMethods):
                 current_session_id=current_session_id,
                 since_at=cutoff.isoformat(timespec="seconds"),
                 limit=max(32, event_limit * 8),
-                bot_id=ctx.bot_id,
+                bot_id="" if instance_id else ctx.bot_id,
                 subject_id=current_user_id,
                 include_bot_responses=include_bot_responses,
                 excluded_group_ids=tuple(excluded_groups) if source_scope == "group" else (),
+                platform_instance_id=instance_id,
             )
             if not rows:
                 continue
@@ -14910,7 +14920,11 @@ class MemoryCompanionService(SummaryAdmissionMethods, SummaryStatusMethods):
                 metadata = raw_metadata if isinstance(raw_metadata, dict) else json_loads(raw_metadata, {})
                 if not isinstance(metadata, dict):
                     continue
-                if clean_text(metadata.get("owner_bot_id"), 120) != current_bot_id:
+                source_bot_id = clean_text(metadata.get("owner_bot_id"), 120)
+                if instance_id:
+                    if not source_bot_id or clean_text(row.get("bot_id"), 120) != source_bot_id:
+                        continue
+                elif source_bot_id != current_bot_id:
                     continue
                 if clean_text(metadata.get("platform"), 80).lower() != current_platform:
                     continue
@@ -14936,7 +14950,7 @@ class MemoryCompanionService(SummaryAdmissionMethods, SummaryStatusMethods):
                         continue
                     speaker = "当前用户"
                 elif event_type == "bot_response":
-                    if subject_id not in {current_bot_id, "self"}:
+                    if subject_id not in {source_bot_id if instance_id else current_bot_id, "self"}:
                         continue
                     if participant_id != current_user_id:
                         if not (

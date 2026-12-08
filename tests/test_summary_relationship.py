@@ -97,6 +97,32 @@ class SummaryAndRelationshipTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(1, len(bot_rows))
         self.assertEqual("incoming-42", json.loads(bot_rows[0]["metadata"])["message_id"])
 
+    async def test_delivered_response_is_captured_when_incoming_source_has_receipt(self) -> None:
+        service = self.make_service({"memory_summary": {"enabled": False}})
+        ctx = SessionContext(
+            session_id="alice:GroupMessage:g1", scope="group", platform="qq_official",
+            user_id="u1", user_name="用户", group_id="g1", bot_id="qq_official",
+            message_id="incoming-42", message_text="你在吗",
+        )
+
+        async def resolve_event_context(_event):
+            return ctx
+
+        service.identity.resolve_event_context = resolve_event_context
+        event = SimpleNamespace(_memory_capture_receipt={"status": "committed"})
+        response = SimpleNamespace(role="assistant", completion_text="我在。")
+        await service.handle_llm_response(event, response)
+        await service.handle_delivered_response(event, "我在。")
+        await service.handle_delivered_response(event, "我在。")
+
+        rows = await service.store.recent_timeline(
+            limit=10, scope=ctx.scope, session_id=ctx.session_id, entity_id=ctx.current_target_id,
+        )
+        bot_rows = [row for row in rows if row.get("event_type") == "bot_response"]
+        self.assertEqual(1, len(bot_rows))
+        metadata = json.loads(bot_rows[0]["metadata"])
+        self.assertEqual("u1", metadata["participant_user_id"])
+
     async def test_runtime_state_cleanup_removes_expired_session_and_relationship_entries(self) -> None:
         service = self.make_service()
         now = time.time()

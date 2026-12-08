@@ -12848,6 +12848,7 @@ class MemoryStore(SummaryBatchStore):
         subject_id: str = "",
         include_bot_responses: bool = True,
         excluded_group_ids: tuple[str, ...] = (),
+        platform_instance_id: str = "",
     ) -> list[dict[str, Any]]:
         return await asyncio.to_thread(
             self._recent_cross_window_timeline_sync,
@@ -12859,6 +12860,7 @@ class MemoryStore(SummaryBatchStore):
             subject_id,
             include_bot_responses,
             excluded_group_ids,
+            platform_instance_id,
         )
 
     def _recent_cross_window_timeline_sync(
@@ -12871,6 +12873,7 @@ class MemoryStore(SummaryBatchStore):
         subject_id: str = "",
         include_bot_responses: bool = True,
         excluded_group_ids: tuple[str, ...] = (),
+        platform_instance_id: str = "",
     ) -> list[dict[str, Any]]:
         scope = clean_text(source_scope, 40)
         session_id = clean_text(current_session_id, 200)
@@ -12919,6 +12922,10 @@ class MemoryStore(SummaryBatchStore):
                 excluded_clause = f" AND object_id NOT IN ({marks})"
                 params.extend(excluded)
         params.extend(bot_params)
+        instance_clause = ""
+        if platform_instance_id:
+            instance_clause = " AND substr(session_id, 1, instr(session_id, ':') - 1) = ?"
+            params.append(clean_text(platform_instance_id, 120))
         params.append(max(1, min(240, int(limit or 48))))
         conn, lock = self._timeline_read_connection()
         with lock:
@@ -12928,7 +12935,7 @@ class MemoryStore(SummaryBatchStore):
                 WHERE scope=?
                   AND session_id!=?
                   AND {event_time_sql} >= julianday(?)
-                  {event_filter}{excluded_clause}{bot_clause}
+                  {event_filter}{excluded_clause}{bot_clause}{instance_clause}
                 ORDER BY {event_time_sql} DESC, created_at DESC, id DESC
                 LIMIT ?
                 """,

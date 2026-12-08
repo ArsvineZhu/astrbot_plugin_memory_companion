@@ -89,7 +89,7 @@ def _on_decorating_result(*args: Any, **kwargs: Any):
     "menglimi",
     "我会牢牢记住你：结构化长期记忆、共同自我时间线和关系隔离。",
     PLUGIN_VERSION,
-    "https://github.com/menglimi/astrbot_plugin_memory_companion",
+    "https://github.com/ArsvineZhu/astrbot_plugin_memory_companion",
 )
 class MemoryCompanionPlugin(Star):
     def __init__(self, context: Context, config: dict[str, Any]):
@@ -410,6 +410,20 @@ class MemoryCompanionPlugin(Star):
         if not await self.service.initialize_database():
             return
         await self.service.handle_llm_response(event, resp)
+
+    @filter.after_message_sent()
+    async def on_qq_response_delivered(self, event: AstrMessageEvent):
+        """Capture the response actually delivered by the QQ Official adapter."""
+        if getattr(self, "_terminated", False) or getattr(self, "_init_failed", False):
+            return
+        if await self.service._event_platform_name(event) != "qq_official":
+            return
+        result = event.get_result()
+        if result is None or not result.is_llm_result():
+            return
+        text = result.get_plain_text()
+        if text and await self.service.initialize_database():
+            await self.service.handle_delivered_response(event, text)
 
     @_on_decorating_result(priority=100000)
     async def on_decorating_result(self, event: AstrMessageEvent):

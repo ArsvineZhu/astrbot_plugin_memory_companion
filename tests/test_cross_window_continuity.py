@@ -113,6 +113,33 @@ class CrossWindowContinuityTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("其他群成员", context)
         self.assertNotIn("另一个 Bot", context)
 
+    async def test_qq_official_matches_one_platform_instance_across_bot_ids(self) -> None:
+        service = self.make_service()
+        for instance, user, bot, text in (
+            ("alice", "u1", "qq_official", "群里同一用户说的话"),
+            ("alice", "u2", "group-bot", "其他用户的话"),
+            ("other", "u1", "other-bot", "另一个机器人看到的话"),
+        ):
+            await service.store.add_timeline_event(
+                event_type="user_message", session_id=f"{instance}:GroupMessage:g1",
+                scope="group", subject_id=user, object_id="g1", content=text,
+                metadata=self.metadata(bot_id=bot, user_id=user, platform="qq_official"),
+            )
+        await service.store.add_timeline_event(
+            event_type="bot_response", session_id="alice:GroupMessage:g1",
+            scope="group", subject_id="group-bot", object_id="g1", content="群里的机器人回复",
+            metadata=self.metadata(bot_id="group-bot", user_id="u1", platform="qq_official"),
+        )
+        ctx = SessionContext(
+            session_id="alice:FriendMessage:u1", scope="private", platform="qq_official",
+            user_id="u1", bot_id="unknown_selfid", message_text="刚才群里说了什么？",
+        )
+        context = await service._recent_cross_window_context(ctx)
+        self.assertIn("群里同一用户说的话", context)
+        self.assertIn("群里的机器人回复", context)
+        self.assertNotIn("其他用户的话", context)
+        self.assertNotIn("另一个机器人看到的话", context)
+
     async def test_group_to_group_keeps_only_the_same_user_public_words(self) -> None:
         service = self.make_service()
         now = datetime.now(timezone.utc)
